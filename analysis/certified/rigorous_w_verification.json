@@ -1,0 +1,8 @@
+{
+  "forward_candidates_checked": 204,
+  "interval_decimal_precision": 65,
+  "optimization_used_for_replay": false,
+  "all_budget_and_reported_log_bounds_pass": true,
+  "exclusion_block_coverage_pass": true,
+  "elapsed_seconds": 4.858474016189575
+}

@@ -1,0 +1,55 @@
+{
+ "case": {
+  "id": "cmp-q1380-p300",
+  "n": 16384,
+  "q": "1766847064731983999685269395203073701580981208866798014560968163135193089",
+  "Xs": "ternary",
+  "Xe": "dg3.2",
+  "m": "oo"
+ },
+ "params_repr": "LWEParameters(n=16384, q=1766847064731983999685269395203073701580981208866798014560968163135193089, Xs=D(σ=0.82), Xe=D(σ=3.20), m=+Infinity, tag='cmp-q1380-p300')",
+ "params_normalized_repr": "LWEParameters(n=16384, q=1766847064731983999685269395203073701580981208866798014560968163135193089, Xs=D(σ=0.82), Xe=D(σ=3.20), m=+Infinity, tag='cmp-q1380-p300')",
+ "estimator_commit": "6019056011d10d7e9c30a0d5da2d2f729fbc2eec",
+ "estimator_dirty": false,
+ "sage_version": "SageMath version 10.6, Release Date: 2025-03-31",
+ "host": "<host>",
+ "call": "LWE.estimate(params, red_cost_model=RC.MATZOV, red_shape_model=GSA, deny_list=('arora-gb','bkw'), jobs=1)",
+ "attacks": {
+  "usvp": {
+   "log2_rop": 244.82020490329413,
+   "repr": "rop: ≈2^244.8, red: ≈2^244.8, δ: 1.002540, β: 748, d: 31829, tag: usvp"
+  },
+  "bdd": {
+   "log2_rop": 244.50868554079514,
+   "repr": "rop: ≈2^244.5, red: ≈2^244.3, svp: ≈2^241.6, β: 746, η: 789, d: 32590, tag: bdd"
+  },
+  "bdd_hybrid": {
+   "log2_rop": 244.50954542680284,
+   "repr": "rop: ≈2^244.5, red: ≈2^244.3, svp: ≈2^241.6, β: 746, η: 789, ζ: 0, |S|: 1, d: 32612, prob: 1.0, ↻: 1, tag: hybrid"
+  },
+  "bdd_mitm_hybrid": {
+   "log2_rop": 347.53422504075127,
+   "repr": "rop: ≈2^347.5, red: ≈2^344.6, svp: ≈2^347.3, β: 749, η: 2, ζ: 275, |S|: ≈2^435.9, d: 32385, prob: ≈2^-97.2, ↻: ≈2^99.4, tag: hybrid"
+  },
+  "dual": {
+   "log2_rop": 246.3201979204611,
+   "repr": "rop: ≈2^246.3, mem: ≈2^165.4, m: ≈2^14.0, β: 750, d: 32676, ↻: 1, tag: dual"
+  },
+  "dual_hybrid": {
+   "log2_rop": 244.62823521189713,
+   "repr": "rop: ≈2^244.6, red: ≈2^244.4, guess: ≈2^241.5, β: 743, p: 3, ζ: 0, t: 140, β': 745, N: ≈2^153.3, m: ≈2^14.0"
+  },
+  "arora-gb": {
+   "log2_rop": null,
+   "repr": "timeout after 900 s"
+  },
+  "bkw": {
+   "log2_rop": null,
+   "repr": "timeout after 900 s"
+  }
+ },
+ "elapsed_main_s": 1173.16499209404,
+ "min_attack": "bdd",
+ "min_log2_rop": 244.50868554079514,
+ "elapsed_total_s": 2981.1767480373383
+}

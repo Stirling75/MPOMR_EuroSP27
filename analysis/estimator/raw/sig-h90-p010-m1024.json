@@ -1,0 +1,57 @@
+{
+ "case": {
+  "id": "sig-h90-p010-m1024",
+  "n": 1024,
+  "q": "2101249",
+  "Xs": "sparse:10:80",
+  "Xe": "e0",
+  "m": 1024
+ },
+ "params_repr": "LWEParameters(n=1024, q=2101249, Xs=T(p=10, m=80, n=1024), Xe=D(σ=0.57), m=1024, tag='sig-h90-p010-m1024')",
+ "params_normalized_repr": "LWEParameters(n=1024, q=2101249, Xs=T(p=10, m=80, n=1024), Xe=D(σ=0.57), m=1024, tag='sig-h90-p010-m1024')",
+ "estimator_commit": "6019056011d10d7e9c30a0d5da2d2f729fbc2eec",
+ "estimator_dirty": false,
+ "sage_version": "SageMath version 10.6, Release Date: 2025-03-31",
+ "host": "<host>",
+ "call": "LWE.estimate(params, red_cost_model=RC.MATZOV, red_shape_model=GSA, deny_list=('arora-gb','bkw'), jobs=1)",
+ "attacks": {
+  "usvp": {
+   "log2_rop": 138.63079358168505,
+   "repr": "rop: ≈2^138.6, red: ≈2^138.6, δ: 1.004104, β: 383, d: 1786, tag: usvp"
+  },
+  "bdd": {
+   "log2_rop": 136.45730618531547,
+   "repr": "rop: ≈2^136.5, red: ≈2^135.9, svp: ≈2^134.8, β: 373, η: 406, d: 1808, tag: bdd"
+  },
+  "bdd_hybrid": {
+   "log2_rop": 129.4654801207908,
+   "repr": "rop: ≈2^129.5, red: ≈2^129.2, svp: ≈2^127.0, β: 290, η: 19, ζ: 327, |S|: ≈2^88.7, d: 1400, prob: ≈2^-14.4, ↻: ≈2^16.7, tag: hybrid"
+  },
+  "bdd_mitm_hybrid": {
+   "log2_rop": 129.05103135717445,
+   "repr": "rop: ≈2^129.1, red: ≈2^128.0, svp: ≈2^128.1, β: 261, η: 2, ζ: 473, |S|: ≈2^167.7, d: 1202, prob: ≈2^-21.6, ↻: ≈2^23.8, tag: hybrid"
+  },
+  "dual": {
+   "log2_rop": 142.2422397636765,
+   "repr": "rop: ≈2^142.2, mem: ≈2^91.6, m: 854, β: 392, d: 1878, ↻: 1, tag: dual"
+  },
+  "dual_hybrid": {
+   "log2_rop": 130.8700460252017,
+   "repr": "rop: ≈2^130.9, red: ≈2^130.7, guess: ≈2^127.8, β: 350, p: 2, ζ: 0, t: 110, β': 361, N: ≈2^73.5, m: 1024"
+  },
+  "arora-gb": {
+   "log2_rop": 695.9224013882177,
+   "repr": "rop: ≈2^695.9, dreg: 74, mem: ≈2^416.3, t: 2, m: ≈2^289.4, tag: arora-gb, ↻: ≈2^279.7, ζ: 861, |S|: 1, prop: ≈2^-277.5",
+   "elapsed_s": 0.27416443824768066
+  },
+  "bkw": {
+   "log2_rop": 170.02111603951377,
+   "repr": "rop: ≈2^170.0, m: ≈2^155.1, mem: ≈2^152.2, b: 7, t1: 1, t2: 35, ℓ: 6, #cod: 844, #top: 0, #test: 173, tag: coded-bkw",
+   "elapsed_s": 18.196939706802368
+  }
+ },
+ "elapsed_main_s": 64.45836734771729,
+ "min_attack": "bdd_mitm_hybrid",
+ "min_log2_rop": 129.05103135717445,
+ "elapsed_total_s": 82.93053698539734
+}

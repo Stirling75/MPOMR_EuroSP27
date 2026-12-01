@@ -1,0 +1,14 @@
+BFV case bfv-qp (n=65536, q = 1680-bit QP product, Xs=UniformMod(3), Xe=DiscreteGaussian(3.2), m=oo),
+estimator commit 6019056011d10d7e9c30a0d5da2d2f729fbc2eec, RC.MATZOV, GSA. Run 2026-11-10 17:12-17:20 (local time). Script: scripts/bdd_only.py.
+
+<host>, Sage 10.6, E-core (taskset -c 16-31):
+  primal_bdd alone 133.46776308618246  rop ~2^133.5, red ~2^133.5, svp ~2^123.7, beta 341, eta 366, d 126000   (42.7 s)
+  LWE.estimate deny_list=(arora-gb,bkw,bdd_hybrid,bdd_mitm_hybrid):
+    usvp 133.46979095224597, bdd 133.46776308618246, dual 134.35964884588506, dual_hybrid 134.54749594225598   (5.7 s)
+
+<host2>, Sage 10.9.rc0 , checkout ~/lattice-estimator at the same commit (untracked .DS_Store only):
+  primal_bdd alone 138.21996741746779  rop ~2^138.2, red ~2^133.2, svp ~2^138.2, beta 340, eta 418, d 130683   (22.0 s)
+  primal_usvp alone 133.46979095224597 beta 341, d 126325
+
+Reading: same code, same parameters, different Sage. The two bdd results are two different points (beta, eta, d) of the same attack.
+An earlier output (<earlier-run>/q1260_p420_main_qp_full_estimator_2026-07-19.txt, bdd 138.219967) is reproduced on <host2>.

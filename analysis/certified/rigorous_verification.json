@@ -1,0 +1,9 @@
+{
+  "NA_and_sensitivity_candidates": 1116,
+  "W_candidates": 204,
+  "NA_predecessor_minima_independently_certified": true,
+  "interval_decimal_precision": 65,
+  "optimizer_used": false,
+  "default_selection_pass": true,
+  "elapsed_seconds": 9.034355878829956
+}

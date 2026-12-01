@@ -1,0 +1,57 @@
+{
+ "case": {
+  "id": "sig-k32-h90-e0-bal-m2048",
+  "n": 1024,
+  "q": "4206593",
+  "Xs": "sparse:45:45",
+  "Xe": "e0",
+  "m": 2048
+ },
+ "params_repr": "LWEParameters(n=1024, q=4206593, Xs=T(p=45, m=45, n=1024), Xe=D(σ=0.57), m=2048, tag='sig-k32-h90-e0-bal-m2048')",
+ "params_normalized_repr": "LWEParameters(n=1024, q=4206593, Xs=T(p=45, m=45, n=1024), Xe=D(σ=0.57), m=2048, tag='sig-k32-h90-e0-bal-m2048')",
+ "estimator_commit": "6019056011d10d7e9c30a0d5da2d2f729fbc2eec",
+ "estimator_dirty": false,
+ "sage_version": "SageMath version 10.6, Release Date: 2025-03-31",
+ "host": "<host>",
+ "call": "LWE.estimate(params, red_cost_model=RC.MATZOV, red_shape_model=GSA, deny_list=('arora-gb','bkw'), jobs=1)",
+ "attacks": {
+  "usvp": {
+   "log2_rop": 133.38836006048177,
+   "repr": "rop: ≈2^133.4, red: ≈2^133.4, δ: 1.004250, β: 364, d: 1796, tag: usvp"
+  },
+  "bdd": {
+   "log2_rop": 131.27970405311783,
+   "repr": "rop: ≈2^131.3, red: ≈2^130.9, svp: ≈2^129.0, β: 355, η: 385, d: 1840, tag: bdd"
+  },
+  "bdd_hybrid": {
+   "log2_rop": 125.22019231935117,
+   "repr": "rop: ≈2^125.2, red: ≈2^124.6, svp: ≈2^123.7, β: 280, η: 18, ζ: 310, |S|: ≈2^87.7, d: 1436, prob: ≈2^-12.6, ↻: ≈2^14.8, tag: hybrid"
+  },
+  "bdd_mitm_hybrid": {
+   "log2_rop": 125.4042048754899,
+   "repr": "rop: ≈2^125.4, red: ≈2^124.4, svp: ≈2^124.4, β: 250, η: 2, ζ: 458, |S|: ≈2^161.4, d: 1233, prob: ≈2^-20.9, ↻: ≈2^23.1, tag: hybrid"
+  },
+  "dual": {
+   "log2_rop": 136.66975085306075,
+   "repr": "rop: ≈2^136.7, mem: ≈2^87.6, m: 868, β: 372, d: 1892, ↻: 1, tag: dual"
+  },
+  "dual_hybrid": {
+   "log2_rop": 126.55140566816137,
+   "repr": "rop: ≈2^126.6, red: ≈2^126.5, guess: ≈2^117.6, β: 335, p: 2, ζ: 0, t: 100, β': 347, N: ≈2^71.2, m: 1024"
+  },
+  "arora-gb": {
+   "log2_rop": 638.3597732159537,
+   "repr": "rop: ≈2^638.4, dreg: 58, mem: ≈2^359.8, t: 2, m: ≈2^289.4, tag: arora-gb, ↻: ≈2^278.5, ζ: 860, |S|: 1, prop: ≈2^-276.3",
+   "elapsed_s": 0.23827600479125977
+  },
+  "bkw": {
+   "log2_rop": 171.9321622500987,
+   "repr": "rop: ≈2^171.9, m: ≈2^158.0, mem: ≈2^159.0, b: 7, t1: 0, t2: 32, ℓ: 6, #cod: 851, #top: 0, #test: 173, tag: coded-bkw",
+   "elapsed_s": 13.243929386138916
+  }
+ },
+ "elapsed_main_s": 53.881473779678345,
+ "min_attack": "bdd_hybrid",
+ "min_log2_rop": 125.22019231935117,
+ "elapsed_total_s": 67.36476445198059
+}
