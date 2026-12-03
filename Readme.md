@@ -14,24 +14,20 @@ python3 mpomr.py run --k 4      # one retrieval with 4 custodians
 `run` sets up the custodians, posts a board of 2^16 messages of which 50 are pertinent, runs detection, compression, and the collective release, and checks that all pertinent payloads are recovered. It prints the time of each stage next to the value in the paper:
 
 ```
-┌─ MP-OMR retrieval, k = 4 ──────────────────────────────────────────────────────────┐
-│ catalog gauss40c (common sender profile), release collective, flood 2^210           │
-│ board 2^16 messages, 50 pertinent, eight threads, all custodians in one process     │
-│ checked coefficients in parallel, two range segments each                           │
-│                                                                                     │
-│ Retrieval at k = 4  (1 measured run(s) of msmpps-w8)                                │
-│   affine              ...                                                           │
-│   range               ...                                                           │
-│   compression         ...                                                           │
-│   total               ...  paper (Apple M3 Pro): 88.4 s                             │
-│                                                                                     │
-│ Checks  (every measured run)                                                        │
-│   ✓ all 50 pertinent payloads recovered                                             │
-│   ✓ recovered payloads equal the posted payloads                                    │
-│   ✓ collective release decodes the digest                                           │
-│   ✓ digest error: largest 2^..., RMS 2^..., privacy bound B = 2^100                 │
-│   ✓ release error with flooding 2^... < decoding bound 2^219.4 (... bits spare)     │
-└─────────────────────────────────────────────────────────────────────────────────────┘
+┌─ MP-OMR retrieval, k = 4 ─────────────────────────────────┐
+│ 2^16 messages, 50 pertinent                               │
+│                                                           │
+│   affine          ... s  ██████░░░░░░░░░░░░░░░░░░         │
+│   range           ... s  ███████████████░░░░░░░░░         │
+│   compression     ... s  █████░░░░░░░░░░░░░░░░░░░         │
+│   other           ... s  ░░░░░░░░░░░░░░░░░░░░░░░░         │
+│   total           ... s   paper: 88.4 s                   │
+│   direct MPPS     ... s, MSMPPS ...x faster               │
+│                                                           │
+│   ✓ 50/50 payloads recovered                              │
+│   ✓ digest error 2^... < B = 2^100                        │
+│   ✓ release error 2^... < decoding bound 2^219.4          │
+└───────────────────────────────────────────────────────────┘
 ```
 
 ## Reproducing the paper

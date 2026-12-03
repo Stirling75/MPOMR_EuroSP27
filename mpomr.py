@@ -78,7 +78,7 @@ def accent(text):
     return paint(text, "36")
 
 
-WIDTH = 86
+WIDTH = 60
 
 
 def box(title, lines):
@@ -99,24 +99,13 @@ def box(title, lines):
     print("└" + "─" * (WIDTH - 1) + "┘")
 
 
-def bar(value, total, width=28):
+def bar(value, total, width=24):
     filled = 0 if total <= 0 else round(width * value / total)
     return accent("█" * filled) + dim("░" * (width - filled))
 
 
 def check(flag, text):
     return (ok("✓") if flag else bad("✗")) + " " + text
-
-
-def config_lines(seq=None):
-    seq = sequential() if seq is None else seq
-    return [
-        f"catalog {accent('gauss40c')} (common sender profile), release {accent('collective')}, "
-        f"flood 2^{PAPER_ENV['MPOMR_RELEASE_FLOOD_LOG2']}",
-        "board 2^16 messages, 50 pertinent, eight threads, all custodians in one process",
-        "checked coefficients " + ("one at a time, eight range segments" if seq
-                                   else "in parallel, two range segments each"),
-    ]
 
 
 def sequential():
@@ -128,49 +117,36 @@ def retrieval_summary(directory, k):
     seq = rec.get("provenance", {}).get("range_components") == "sequential"
     runs = [r for r in rec["runs"] if r["cell"] == MAIN_CELL]
     center = run.central_runs(runs)
-    stage = {name: statistics.mean(r[field] for r in center) / 1e9 for name, field in STAGES}
-    wall = statistics.mean(r["pipeline_wall_ns"] for r in center) / 1e9
-    lines = [dim(line) for line in config_lines(seq)] + [""]
-    lines.append(bold(f"Retrieval at k = {k}") + dim(f"  ({len(runs)} measured run(s) of {MAIN_CELL})"))
-    for name, _ in STAGES:
-        lines.append(f"  {name:<16}{stage[name]:>8.1f} s  {bar(stage[name], wall)}")
-    paper = "" if seq else dim(f"paper (Apple M3 Pro): {PAPER_RETRIEVAL_S[k]:.1f} s")
-    lines.append(f"  {bold('total'):<16}{bold(f'{wall:>8.1f} s')}  " + paper)
-    if k > 1 and not seq:
-        lines.append(dim(f"  paper single key holder (k = 1): {PAPER_RETRIEVAL_S[1]:.1f} s"))
+    mean = lambda field, rs=center: statistics.mean(r[field] for r in rs) / 1e9
+    wall = mean("pipeline_wall_ns")
+    shown = [("affine", mean("affine_ns")), ("range", mean("range_ns")), ("compression", mean("compression_ns"))]
+    shown.append(("other", max(0.0, wall - sum(v for _, v in shown))))
+    lines = [dim(f"2^16 messages, {rec['target_records']} pertinent"
+                 + (", coefficients one at a time" if seq else "")), ""]
+    for name, value in shown:
+        lines.append(f"  {name:<12}{value:>7.1f} s  {bar(value, wall)}")
+    paper = "" if seq else dim(f"   paper: {PAPER_RETRIEVAL_S[k]:.1f} s")
+    lines.append(f"  {bold('total'):<12}{bold(f'{wall:>7.1f} s')}" + paper)
     direct = [r for r in rec["runs"] if r["cell"] == "direct-mpps-w8"]
     if direct:
-        dwall = statistics.mean(r["pipeline_wall_ns"] for r in run.central_runs(direct)) / 1e9
-        lines.append(f"  direct MPPS (same chain, eight threads): {dwall:.1f} s, "
-                     f"MSMPPS is {bold(f'{dwall / wall:.2f}x')} faster")
+        dwall = mean("pipeline_wall_ns", run.central_runs(direct))
+        lines.append(dim(f"  direct MPPS {dwall:>6.1f} s, MSMPPS {dwall / wall:.2f}x faster"))
     lines.append("")
-    lines.append(bold("Checks") + dim("  (every measured run)"))
     every = rec["runs"]
-    recovered = all(r["recovered_records"] == rec["target_records"] for r in every)
-    payloads = all(r["payloads_checked"] == r["payloads_agree"] for r in every)
-    decoded = all(r["collective_release"]["decoded_digest_matches"] for r in every if r.get("collective_release"))
-    lines.append("  " + check(recovered, f"all {rec['target_records']} pertinent payloads recovered"))
-    lines.append("  " + check(payloads, "recovered payloads equal the posted payloads"))
-    lines.append("  " + check(decoded, "collective release decodes the digest"))
+    recovered = all(r["recovered_records"] == rec["target_records"]
+                    and r["payloads_checked"] == r["payloads_agree"] for r in every)
+    lines.append("  " + check(recovered, f"{rec['target_records']}/{rec['target_records']} payloads recovered"))
     cr = [r["collective_release"] for r in runs if r.get("collective_release")]
     res = [r["residual"] for r in runs if r.get("residual")]
-    if res and cr:
+    if res and cr and cr[0].get("digest_bound_log2") is not None:
         top = max(x["log2_max_abs"] for x in res)
-        rms = max(x["log2_rms"] for x in res)
-        bound = cr[0].get("digest_bound_log2")
-        if bound is not None:
-            lines.append("  " + check(top < bound, f"digest error: largest 2^{top:.1f}, RMS 2^{rms:.1f}, "
-                                                   f"privacy bound B = 2^{bound}"))
+        bound = cr[0]["digest_bound_log2"]
+        lines.append("  " + check(top < bound, f"digest error 2^{top:.1f} < B = 2^{bound}"))
     if cr:
         err = max(c["log2_max_decryption_error"] for c in cr)
         cap = min(c["log2_decoding_capacity"] for c in cr)
-        margin = min(c["decryption_margin_bits"] for c in cr)
-        lines.append("  " + check(margin > 0, f"release error with flooding 2^{err:.1f} < decoding bound "
-                                                f"2^{cap:.1f} ({margin:.1f} bits spare)"))
-        if k > 1:
-            inbound = statistics.median(c["aggregator_inbound_bytes"] for c in cr) / 2**20
-            out = cr[0]["output_digest_bytes_per_recipient"]
-            lines.append(dim(f"  aggregator receives {inbound:.1f} MiB of shares and sends {out:,} B to each custodian"))
+        decoded = all(c["decoded_digest_matches"] and c["decryption_margin_bits"] > 0 for c in cr)
+        lines.append("  " + check(decoded, f"release error 2^{err:.1f} < decoding bound 2^{cap:.1f}"))
     box(f"MP-OMR retrieval, k = {k}", lines)
     print(dim(f"records: {directory}"))
 
@@ -185,31 +161,26 @@ def setup_summary(directory, k):
     total_s = row["median_ns"] / 1e9
     party_s = max(per) / 1e9
     up = row["per_party_bytes"] / 2**30
-    lines = [dim(config_lines()[0]), ""]
-    lines.append(f"  setup, all custodians in one process {bold(f'{total_s:>8.1f} s')}    "
-                 + dim(f"paper (Apple M3 Pro): {PAPER_SETUP_S[k]:.1f} s"))
-    lines.append(f"  slowest custodian's computation      {bold(f'{party_s:>8.1f} s')}    "
-                 + dim(f"paper: {PAPER_SETUP_PARTY_S[k]:.1f} s"))
-    lines.append(f"  upload per custodian                 {bold(f'{up:>8.2f} GiB')}  "
-                 + dim(f"paper: {PAPER_UPLOAD_GIB[k]:.2f} GiB"))
-    lines.append(f"  public keys for the detector         {row['public_bytes'] / 2**30:>8.2f} GiB")
+    lines = [
+        f"  setup, total          {bold(f'{total_s:>7.1f} s')}    " + dim(f"paper: {PAPER_SETUP_S[k]:.1f} s"),
+        f"  slowest custodian     {bold(f'{party_s:>7.1f} s')}    " + dim(f"paper: {PAPER_SETUP_PARTY_S[k]:.1f} s"),
+        f"  upload per custodian  {bold(f'{up:>7.2f} GiB')}  " + dim(f"paper: {PAPER_UPLOAD_GIB[k]:.2f} GiB"),
+    ]
     box(f"MP-OMR setup, k = {k}", lines)
     print(dim(f"records: {directory}"))
 
 
 def threshold_summary(path):
     rec = run.load_json(path)
-    lines = [dim(f"catalog {rec.get('parameter_catalog')} (k = 32 chain with the same primes), "
-                 "release on a random digest"), ""]
-    lines.append(bold("   k    t   share prep/custodian   sent/custodian   t shares (sum)   per share"))
+    lines = [dim("release on a random digest"), ""]
+    lines.append(bold("   k    t   preparation      sent    t shares"))
     for m in rec["measurements"]:
         prep = statistics.median(m["setup_per_party_ns"]) / 1e9
         sent = m["private_setup_transfer_bytes"] / m["k"] / 2**20
         total = sum(m["share_generation_ns"]) / 1e6
-        one = statistics.median(m["share_generation_ns"]) / 1e6
-        lines.append(f"  {m['k']:>2}   {m['t']:>2}   {prep:>15.2f} s   {sent:>10.0f} MiB   {total:>11.1f} ms   {one:>6.1f} ms")
+        lines.append(f"  {m['k']:>2}   {m['t']:>2}   {prep:>9.2f} s   {sent:>4.0f} MiB   {total:>6.1f} ms")
     lines.append("")
-    lines.append(dim("  paper (k = 32, t = 17): 0.42 s, at most 109 MiB, 262.5 ms for 17 shares"))
+    lines.append(dim("  paper, k = 32, t = 17: 0.42 s, 109 MiB, 262.5 ms"))
     box("MP-OMR threshold mode", lines)
     print(dim(f"records: {path}"))
 
