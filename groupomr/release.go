@@ -63,6 +63,8 @@ type traceReleaseRecord struct {
 	digests     map[[sha256.Size]byte]struct{}
 	activeSets  map[[sha256.Size]byte][]int
 	contextSets map[[sha256.Size]byte][]int
+	// collective holds this party's pairwise mask keys after PrepareCollective.
+	collective *collectiveMaskKeys
 }
 
 // activeSetBinding names the digest id, the public context digest (which

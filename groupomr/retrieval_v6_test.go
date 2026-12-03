@@ -2,7 +2,10 @@ package groupomr
 
 import (
 	"fmt"
+	"os"
 	"sort"
+	"strconv"
+	"testing"
 )
 
 const (
@@ -31,7 +34,7 @@ func fourArmOrders(cells []threeArmCell) ([][]string, [][]threeArmCell, error) {
 	if len(byName) != len(fourArmNames) {
 		return nil, nil, fmt.Errorf("four-arm schedule requires exactly four cells")
 	}
-	schedule := make([][]string, fourArmRetainedRounds)
+	schedule := make([][]string, retrievalRoundsFromEnv(fourArmRetainedRounds))
 	orders := make([][]threeArmCell, len(schedule))
 	for round := range schedule {
 		for position := range fourArmNames {
@@ -114,4 +117,34 @@ func sumRetrievalV6Runs(runs []threeArmTrial, cells []threeArmCell) (map[string]
 		contrasts = append(contrasts, contrast)
 	}
 	return summaries, contrasts, nil
+}
+
+// retrievalRoundsEnv shortens a retrieval run to fewer retained rounds (PI
+// 12-03: one quick measurement per cell before the deadline). Unset keeps the
+// default schedule.
+const retrievalRoundsEnv = "MPOMR_RETRIEVAL_ROUNDS"
+
+func retrievalRoundsFromEnv(def int) int {
+	value := os.Getenv(retrievalRoundsEnv)
+	if value == "" {
+		return def
+	}
+	rounds, err := strconv.Atoi(value)
+	if err != nil || rounds < 1 || rounds > def {
+		panic(fmt.Sprintf("%s must be an integer in [1, %d], got %q", retrievalRoundsEnv, def, value))
+	}
+	return rounds
+}
+
+func TestRetrievalRoundsFromEnv(t *testing.T) {
+	t.Setenv(retrievalRoundsEnv, "")
+	if r := retrievalRoundsFromEnv(8); r != 8 {
+		t.Fatalf("default %d", r)
+	}
+	t.Setenv(retrievalRoundsEnv, "1")
+	cells := []threeArmCell{{Cell: threeArmMSMPPSW1}, {Cell: threeArmMSMPPSW8}}
+	schedule, orders, err := threeArmOrders(cells)
+	if err != nil || len(schedule) != 1 || len(orders) != 1 {
+		t.Fatalf("two-cell one round: %v %d", err, len(schedule))
+	}
 }

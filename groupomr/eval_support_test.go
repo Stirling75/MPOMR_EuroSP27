@@ -22,6 +22,10 @@ type integratedReleaseProvenance struct {
 	SourceFileCount int                         `json:"source_file_count"`
 	SourceDirty     bool                        `json:"source_dirty"`
 	Dependencies    []setupEvaluationDependency `json:"module_dependencies"`
+	// Release is set only for MPOMR_RELEASE=collective.
+	Release *releaseModeProvenance `json:"release,omitempty"`
+	// CompressionLevelQOverride is set only when MPOMR_COMPRESSION_LEVELQ is.
+	CompressionLevelQOverride *int `json:"compression_level_q_override,omitempty"`
 }
 
 type integratedReleaseSummary struct {

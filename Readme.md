@@ -31,47 +31,31 @@ python3 run.py check
 
 ## Running the experiments
 
-Our measurements used `MPOMR_PARAMETER_CATALOG=cert40m`, GOMEMLIMIT 26 GiB (the `run.py` default), and the following commands, each in its own process. To run one group size, set `K`:
+Our measurements used `MPOMR_PARAMETER_CATALOG=gauss40c` (one sender profile for every group size, see docs/OPTIONS.md), `MPOMR_RELEASE=collective` with flooding bound `MPOMR_RELEASE_FLOOD_LOG2=210`, GOMEMLIMIT 26 GiB (the `run.py` default), and the following commands, each in its own process. To run one group size, set `K`:
 
 ```bash
-export GOFLAGS=-mod=vendor MPOMR_PARAMETER_CATALOG=cert40m
+export GOFLAGS=-mod=vendor MPOMR_PARAMETER_CATALOG=gauss40c MPOMR_RELEASE=collective MPOMR_RELEASE_FLOOD_LOG2=210
 K=32
-# main configuration: norm-tree combination, tuned Paterson-Stockmeyer split, checked coefficients in parallel, two range segments
-MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned MPOMR_RANGE_COMPONENTS=parallel MPOMR_RANGE_W8_SEGMENTS=2 python3 run.py retrieval --group $K
-# checked coefficients one after another, eight range segments
-MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned python3 run.py retrieval --group $K
-# product combination and Lattigo's split, for comparison (we ran it for k = 32 and k = 1 only)
-MPOMR_RANGE_COMPONENTS=parallel MPOMR_RANGE_W8_SEGMENTS=2 python3 run.py retrieval --group $K
+# main configuration: norm-tree combination, tuned split with the fewest products, checked coefficients in parallel, two range segments
+MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned-min MPOMR_RANGE_COMPONENTS=parallel MPOMR_RANGE_W8_SEGMENTS=2 python3 run.py retrieval --group $K
+# checked coefficients sequentially, eight range segments
+MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned-min python3 run.py retrieval --group $K
 # setup time and key sizes
-MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned python3 run.py setup --group $K --replicate 1
+MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned-min python3 run.py setup --group $K --replicate 1
 ```
 
-To run all group sizes, followed by the threshold benchmark below, paste the following. On the M3 Pro, the group sizes took about 19 hours in total and the threshold benchmark about 20 minutes:
+`MPOMR_RETRIEVAL_ROUNDS=n` (1 to 8) shortens a retrieval run to n rounds after the warm-up runs.
 
-```bash
-export GOFLAGS=-mod=vendor MPOMR_PARAMETER_CATALOG=cert40m
-for K in 32 16 8 4 2 1; do
-  MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned MPOMR_RANGE_COMPONENTS=parallel MPOMR_RANGE_W8_SEGMENTS=2 python3 run.py retrieval --group $K || break
-  MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned python3 run.py retrieval --group $K || break
-  if [ "$K" = 32 ] || [ "$K" = 1 ]; then
-    MPOMR_RANGE_COMPONENTS=parallel MPOMR_RANGE_W8_SEGMENTS=2 python3 run.py retrieval --group $K || break
-  fi
-  MPOMR_RANGE_COMBINE=norm MPOMR_PS_SPLIT=tuned python3 run.py setup --group $K --replicate 1 || break
-done
-for P in 1 2 3 4 5 6 7 8; do
-  MPOMR_RUN_THRESHOLD_RELEASE_BENCH=1 GOMAXPROCS=8 GOMEMLIMIT=26GiB GOGC=20 \
-    go test ./groupomr -run 'TestThresholdReleaseBench$' -count=1 -v -timeout 60m || break
-done
-```
+Each command writes a text report with tables and a JSON file with the underlying times and byte counts to a new directory under `output/`. All custodians run sequentially in one process, without network transport.
 
-Each command writes a text report with tables and a JSON file with the underlying times and byte counts to a new directory under `output/`. All custodians run one after another in one process, without network transport.
-
-For the threshold mode, we ran the following command in eight separate processes. Each covers k = 4, 8, 16, and 32 with t = floor(k/2)+1 and t = k. The test selects the `cert40` catalog itself, because it measures only the release, on a random digest:
+For the threshold mode, we ran the following command in three separate processes. Each covers k = 4, 8, 16, and 32 with t = floor(k/2)+1 and t = k. The test selects the `cert40` catalog itself, whose k = 32 chain has the same number of primes, because it measures only the release, on a random digest:
 
 ```bash
 MPOMR_RUN_THRESHOLD_RELEASE_BENCH=1 GOMAXPROCS=8 GOMEMLIMIT=26GiB GOGC=20 \
   go test ./groupomr -run 'TestThresholdReleaseBench$' -count=1 -v -timeout 60m
 ```
+
+The digest-error sweep that fixes the digest-error bound runs with `MPOMR_RUN_EVAL_SWEEP=1` (see `groupomr/eval_margin_sweep_test.go` and docs/OPTIONS.md).
 
 The signal size follows from the encoding in `groupomr/encoding.go`. The signaling parameters and the Gaussian-estimate radius used for comparison come from `analysis/certified/` (see its [README](analysis/certified/README.md)), and the lattice-attack estimates from `analysis/estimator/`.
 
@@ -81,11 +65,12 @@ The environment variables used above select the following. Details are in [docs/
 
 | Variable | Values |
 |---|---|
-| `MPOMR_PARAMETER_CATALOG` | `cert40m` for our measurements. `cert40s` (default), `cert40`, `cert40d`, and `cert40q` keep the same signaling parameters with other BFV modulus chains, and `published` selects the parameters of an earlier version |
+| `MPOMR_PARAMETER_CATALOG` | `gauss40c` for our measurements. `cert40s` (default), `cert40`, `cert40d`, and `cert40q` keep the same signaling parameters with other BFV modulus chains, and `published` selects the parameters of an earlier version; `cert40p`, `gauss40p` and `gauss40c` are the privacy-grade catalogs of the collective-release design (see docs/OPTIONS.md) |
 | `MPOMR_RANGE_COMPONENTS` | evaluate the checked coefficients one after another (`sequential`, default) or in parallel (`parallel`) |
 | `MPOMR_RANGE_W8_SEGMENTS` | number of range segments in the runs with eight range workers (default 8) |
 | `MPOMR_RANGE_COMBINE` | combine the checked coefficients by a product of Fermat tests (`product`, default) or by a tree of binary quadratic norms with one Fermat test (`norm`) |
-| `MPOMR_PS_SPLIT` | Paterson-Stockmeyer split of Lattigo (`lattigo`, default) or one with fewer ciphertext products (`tuned`) |
+| `MPOMR_RELEASE` | `collective` for the masked collective decryption of the paper |
+| `MPOMR_PS_SPLIT` | Paterson-Stockmeyer split of Lattigo (`lattigo`, default), one with fewer ciphertext products (`tuned`), or the same with the fewest products first (`tuned-min`, see docs/OPTIONS.md) |
 
 The last four options compute the same detection result. Invalid values fail before setup, and each measurement JSON records the options in `provenance`.
 

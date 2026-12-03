@@ -142,7 +142,7 @@ func TestRetrievalV6RotationAndContrasts(t *testing.T) {
 
 func TestRetrievalV6CellResources(t *testing.T) {
 	t.Setenv(rangeW8SegmentsEnv, "")
-	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m", "published"} {
+	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m", "cert40p", "gauss40p", "gauss40c", "published"} {
 		t.Setenv(parameterCatalogEnv, catalog)
 		for _, group := range []int{2, 4, 8, 16, 32} {
 			direct, ms, err := v5Parameters(group, "")

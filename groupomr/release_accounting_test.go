@@ -20,6 +20,8 @@ type ReleaseAccounting struct {
 	ReleaseShareFrameBytes      []int64 `json:"release_share_frame_bytes"`
 	ReleaseShareFrameBytesTotal int64   `json:"release_share_frame_bytes_total"`
 	EndpointDownloadBytes       int64   `json:"endpoint_download_bytes"`
+	// Collective is set only in MPOMR_RELEASE=collective trials.
+	Collective *CollectiveReleaseAccounting `json:"collective_release,omitempty"`
 }
 
 type ReleaseAccountingSummary struct {
@@ -75,6 +77,20 @@ func (a *ReleaseAccounting) validate(parties int, releaseNS int64) error {
 		sumNS += ns
 		maxNS = max(maxNS, ns)
 		totalBytes += a.ReleaseShareFrameBytes[i]
+	}
+	if a.Collective != nil {
+		// No receiver: no endpoint key generation or download.
+		if err := a.Collective.validate(parties); err != nil {
+			return err
+		}
+		if a.EndpointKeygenNS != 0 || a.EndpointDownloadBytes != 0 || a.CombineNS <= 0 ||
+			a.EndpointDecryptDecodeNS <= 0 || a.ReleaseRequestBytes <= 0 ||
+			a.ShareGenerationSumNS != sumNS || a.ShareGenerationMaxNS != maxNS ||
+			a.ReleaseShareFrameBytesTotal != totalBytes ||
+			sumNS+a.CombineNS+a.EndpointDecryptDecodeNS > releaseNS {
+			return fmt.Errorf("inconsistent collective release accounting")
+		}
+		return nil
 	}
 	if a.EndpointKeygenNS <= 0 || a.CombineNS <= 0 || a.EndpointDecryptDecodeNS <= 0 ||
 		a.ReleaseRequestBytes <= 0 || a.EndpointDownloadBytes <= 0 ||

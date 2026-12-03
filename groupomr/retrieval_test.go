@@ -389,7 +389,25 @@ func threeArmV5GroupSize(t *testing.T) int {
 
 // An empty variant selects both physical modes for the four-arm campaign at k>=2.
 // Extension variants and k=1 use the same measurements with two MSMPPS cells.
+// MPOMR_COMPRESSION_LEVELQ, if set, overrides the compression level of every
+// returned arm (and suffixes the names), so matched arms stay matched.
 func v5Parameters(groupSize int, variant string) (*MPOMRParamSet, MPOMRParamSet, error) {
+	mpps, msmpps, err := v5ParametersBase(groupSize, variant)
+	if err != nil {
+		return mpps, msmpps, err
+	}
+	if mpps != nil {
+		if err := applyCompressionLevelOverride(mpps); err != nil {
+			return nil, MPOMRParamSet{}, err
+		}
+	}
+	if err := applyCompressionLevelOverride(&msmpps); err != nil {
+		return nil, MPOMRParamSet{}, err
+	}
+	return mpps, msmpps, nil
+}
+
+func v5ParametersBase(groupSize int, variant string) (*MPOMRParamSet, MPOMRParamSet, error) {
 	if variant == "" && groupSize != 1 {
 		mpps, msmpps, err := threeArmParameters(groupSize)
 		return &mpps, msmpps, err

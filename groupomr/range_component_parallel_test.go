@@ -259,6 +259,10 @@ func TestRangeCombineAndSplitModes(t *testing.T) {
 	if provenance := curEvalProv(); provenance.RangeCombine != "norm" || provenance.PSSplit != "tuned" {
 		t.Fatalf("selected provenance: %+v", provenance)
 	}
+	t.Setenv(psSplitEnv, "tuned-min")
+	if options, err := rangeOptions(); err != nil || !options.TunedSplit || !options.MinProducts {
+		t.Fatalf("tuned-min options: %+v, %v", options, err)
+	}
 	for _, setting := range [][2]string{{rangeCombineEnv, "fermat"}, {psSplitEnv, "auto"}} {
 		t.Setenv(rangeCombineEnv, "norm")
 		t.Setenv(psSplitEnv, "tuned")

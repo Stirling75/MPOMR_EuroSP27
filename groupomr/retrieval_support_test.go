@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/big"
 
 	"reflect"
 	"runtime"
@@ -132,6 +133,9 @@ type threeArmModeContext struct {
 	signalBoardSHA256      string
 	compressionSetupSHA256 string
 	modeContextSHA256      string
+	// releaseMode is ReleaseModeReceiver (default) or ReleaseModeCollective
+	// (MPOMR_RELEASE=collective), fixed when the context is prepared.
+	releaseMode string
 }
 
 type threeArmTrialDiagnostics struct {
@@ -201,6 +205,13 @@ func evalRunProv(t *testing.T) integratedReleaseProvenance {
 		evaluationProvenance: curEvalProv(),
 		SourceContentID:      "artifact",
 		Dependencies:         normEvalDeps(setupProvenance("artifact", 0, false).Dependencies),
+		Release:              curReleaseProv(),
+		CompressionLevelQOverride: func() *int {
+			if level, err := CompressionLevelQOverride(); err == nil && level >= 0 {
+				return &level
+			}
+			return nil
+		}(),
 	}
 }
 
@@ -238,6 +249,24 @@ func prepThreeArmMode(parameters MPOMRParamSet) (*threeArmModeContext, error) {
 	for party, state := range traceParties {
 		if state == nil || state.PartyIndex() != party {
 			return nil, fmt.Errorf("trace party %d is invalid", party)
+		}
+	}
+	releaseMode, err := ReleaseModeFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	if releaseMode == ReleaseModeCollective {
+		// Pairwise mask-key agreement belongs to setup; it is not timed.
+		floodLog2, err := CollectiveFloodLog2FromEnv(parameters.CompressionLevelQ)
+		if err != nil {
+			return nil, err
+		}
+		digestBoundLog2, err := CollectiveDigestBoundLog2FromEnv(parameters.CompressionLevelQ)
+		if err != nil {
+			return nil, err
+		}
+		if err := compressor.PrepareCollectiveWithDigestBound(traceParties, floodLog2, digestBoundLog2); err != nil {
+			return nil, fmt.Errorf("prepare collective release: %w", err)
 		}
 	}
 	payloads, targetPayloads, expectedDigest, err := fixture.payloads(1)
@@ -295,6 +324,7 @@ func prepThreeArmMode(parameters MPOMRParamSet) (*threeArmModeContext, error) {
 		signalBoardSHA256:      signalBoardSHA256,
 		compressionSetupSHA256: compressionSetupSHA256,
 		modeContextSHA256:      modeContextSHA256,
+		releaseMode:            releaseMode,
 	}, nil
 }
 
@@ -508,8 +538,9 @@ func threeArmOrders(cells []threeArmCell) ([][]string, [][]threeArmCell, error) 
 		if !okSerial || !okParallel {
 			return nil, nil, fmt.Errorf("two-cell schedule requires MSMPPS w1 and w8")
 		}
-		schedule := make([][]string, threeArmRetainedRounds)
-		orders := make([][]threeArmCell, threeArmRetainedRounds)
+		rounds := retrievalRoundsFromEnv(threeArmRetainedRounds)
+		schedule := make([][]string, rounds)
+		orders := make([][]threeArmCell, rounds)
 		for round := range schedule {
 			order := []threeArmCell{serial, parallel}
 			if round%2 == 1 {
@@ -670,76 +701,19 @@ func runThreeArmTrial(
 	if err != nil {
 		return zero, diagnostics, err
 	}
-	releaseParameters, err := BuildTrRelParams(context.compressor.TraceParameters(), digest)
+	var released trialRelease
+	if context.releaseMode == ReleaseModeCollective {
+		released, err = runCollectiveTrialRelease(context, digest, sessionID, publicContext, sequence, accounting)
+	} else {
+		released, err = runReceiverTrialRelease(context, digest, sessionID, publicContext, sequence, accounting)
+	}
 	if err != nil {
 		return zero, diagnostics, err
 	}
-	// Campaigns release repeatedly from one setup, so the per-party request
-	// records are cleared before the timed release interval.
-	for _, state := range context.traceParties {
-		state.resetReleaseRecordForMeasurement()
-	}
-	releaseStart := time.Now()
-	endpoint := NewTrRelEndpoint(releaseParameters)
-	accounting.EndpointKeygenNS = time.Since(releaseStart).Nanoseconds()
-	request := TraceReleaseRequest{
-		SessionID:             sessionID,
-		PublicContextDigest:   publicContext,
-		PartyIDs:              context.partyIDs,
-		RoundSequence:         uint64(sequence),
-		TraceCiphertext:       digest,
-		DestinationPublicKey:  endpoint.PublicKey(),
-		AdditionalSwitchNoise: TrRelNoiseProf(),
-	}
-	session, err := context.compressor.NewReleaseSession(request)
-	if err != nil {
-		return zero, diagnostics, err
-	}
-	boundDigest, err := endpoint.BindRequest(session.Request())
-	if err != nil {
-		return zero, diagnostics, err
-	}
-	endpointDigestAgrees := boundDigest == session.RequestDigest()
-	if !endpointDigestAgrees {
-		return zero, diagnostics, fmt.Errorf("release request binding differs")
-	}
-	releaseBound := session.DetErrBound()
-	shares := make([]*TraceReleaseShare, len(context.traceParties))
-	for party, state := range context.traceParties {
-		shareStart := time.Now()
-		share, err := state.ReleaseShare(session)
-		accounting.ShareGenerationNS[party] = time.Since(shareStart).Nanoseconds()
-		if err != nil {
-			return zero, diagnostics, err
-		}
-		frame, err := EncodeTrRelShare(session, share)
-		if err != nil {
-			return zero, diagnostics, err
-		}
-		accounting.ReleaseShareFrameBytes[party] = int64(len(frame))
-		shares[party], err = DecodeTrRelShare(session, party, frame)
-		if err != nil {
-			return zero, diagnostics, err
-		}
-	}
-	combineStart := time.Now()
-	released, err := session.Switch(shares)
-	accounting.CombineNS = time.Since(combineStart).Nanoseconds()
-	if err != nil {
-		return zero, diagnostics, err
-	}
-	decryptStart := time.Now()
-	plaintext, err := endpoint.Decrypt(released)
-	if err != nil {
-		return zero, diagnostics, err
-	}
-	traceValues := make([]uint64, releaseParameters.MaxSlots())
-	if err := bgv.NewEncoder(releaseParameters).Decode(plaintext, traceValues); err != nil {
-		return zero, diagnostics, err
-	}
-	releaseEnd := time.Now()
-	releaseDuration := releaseEnd.Sub(releaseStart)
-	accounting.EndpointDecryptDecodeNS = releaseEnd.Sub(decryptStart).Nanoseconds()
+	traceValues := released.traceValues
+	releaseDuration := released.duration
+	releaseBound := released.bound
+	endpointDigestAgrees := released.digestAgrees
 
 	recoveryStart := time.Now()
 	recovered, err := RecoverDigest(
@@ -767,7 +741,7 @@ func runThreeArmTrial(
 
 	// Byte accounting performs extra serialization only after BOTH wall timers
 	// have stopped. Share frames above were already encoded by the release path.
-	if err := accounting.finish(releaseParameters, session.request, released); err != nil {
+	if err := released.finish(); err != nil {
 		return zero, diagnostics, err
 	}
 
@@ -867,7 +841,7 @@ func runThreeArmTrial(
 		RecoveryNS:                  recoveryDuration.Nanoseconds(),
 		StageSumNS:                  stageSum.Nanoseconds(),
 		PipelineWallNS:              pipelineWallDuration.Nanoseconds(),
-		ReleaseShares:               len(shares),
+		ReleaseShares:               released.shares,
 		PredicateSlotsChecked:       predicateChecked,
 		PredicateSlotsAgree:         predicateAgree,
 		TraceSlotsChecked:           len(expectedTrace),
@@ -1170,5 +1144,106 @@ func sumThreeArmContrast(
 		PipelineReductionQ1Percent:     quantileFloat64(pipelineReductions, 0.25),
 		PipelineReductionQ3Percent:     quantileFloat64(pipelineReductions, 0.75),
 		PipelineSavingMedianNS:         medianInt64(pipelineSavings),
+	}, nil
+}
+
+// trialRelease is one timed release inside runThreeArmTrial. finish runs the
+// byte accounting after both wall timers have stopped.
+type trialRelease struct {
+	traceValues  []uint64
+	duration     time.Duration
+	bound        *big.Int
+	shares       int
+	digestAgrees bool
+	finish       func() error
+}
+
+// runReceiverTrialRelease is the default receiver-key release, unchanged.
+func runReceiverTrialRelease(
+	context *threeArmModeContext,
+	digest *rlwe.Ciphertext,
+	sessionID, publicContext [sha256.Size]byte,
+	sequence int,
+	accounting *ReleaseAccounting,
+) (trialRelease, error) {
+	releaseParameters, err := BuildTrRelParams(context.compressor.TraceParameters(), digest)
+	if err != nil {
+		return trialRelease{}, err
+	}
+	// Campaigns release repeatedly from one setup, so the per-party request
+	// records are cleared before the timed release interval.
+	for _, state := range context.traceParties {
+		state.resetReleaseRecordForMeasurement()
+	}
+	releaseStart := time.Now()
+	endpoint := NewTrRelEndpoint(releaseParameters)
+	accounting.EndpointKeygenNS = time.Since(releaseStart).Nanoseconds()
+	request := TraceReleaseRequest{
+		SessionID:             sessionID,
+		PublicContextDigest:   publicContext,
+		PartyIDs:              context.partyIDs,
+		RoundSequence:         uint64(sequence),
+		TraceCiphertext:       digest,
+		DestinationPublicKey:  endpoint.PublicKey(),
+		AdditionalSwitchNoise: TrRelNoiseProf(),
+	}
+	session, err := context.compressor.NewReleaseSession(request)
+	if err != nil {
+		return trialRelease{}, err
+	}
+	boundDigest, err := endpoint.BindRequest(session.Request())
+	if err != nil {
+		return trialRelease{}, err
+	}
+	endpointDigestAgrees := boundDigest == session.RequestDigest()
+	if !endpointDigestAgrees {
+		return trialRelease{}, fmt.Errorf("release request binding differs")
+	}
+	releaseBound := session.DetErrBound()
+	shares := make([]*TraceReleaseShare, len(context.traceParties))
+	for party, state := range context.traceParties {
+		shareStart := time.Now()
+		share, err := state.ReleaseShare(session)
+		accounting.ShareGenerationNS[party] = time.Since(shareStart).Nanoseconds()
+		if err != nil {
+			return trialRelease{}, err
+		}
+		frame, err := EncodeTrRelShare(session, share)
+		if err != nil {
+			return trialRelease{}, err
+		}
+		accounting.ReleaseShareFrameBytes[party] = int64(len(frame))
+		shares[party], err = DecodeTrRelShare(session, party, frame)
+		if err != nil {
+			return trialRelease{}, err
+		}
+	}
+	combineStart := time.Now()
+	released, err := session.Switch(shares)
+	accounting.CombineNS = time.Since(combineStart).Nanoseconds()
+	if err != nil {
+		return trialRelease{}, err
+	}
+	decryptStart := time.Now()
+	plaintext, err := endpoint.Decrypt(released)
+	if err != nil {
+		return trialRelease{}, err
+	}
+	traceValues := make([]uint64, releaseParameters.MaxSlots())
+	if err := bgv.NewEncoder(releaseParameters).Decode(plaintext, traceValues); err != nil {
+		return trialRelease{}, err
+	}
+	releaseEnd := time.Now()
+	releaseDuration := releaseEnd.Sub(releaseStart)
+	accounting.EndpointDecryptDecodeNS = releaseEnd.Sub(decryptStart).Nanoseconds()
+	return trialRelease{
+		traceValues:  traceValues,
+		duration:     releaseDuration,
+		bound:        releaseBound,
+		shares:       len(shares),
+		digestAgrees: endpointDigestAgrees,
+		finish: func() error {
+			return accounting.finish(releaseParameters, session.request, released)
+		},
 	}, nil
 }

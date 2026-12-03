@@ -40,7 +40,7 @@ func TestTunedSplitPlanCounts(t *testing.T) {
 				limit = max(limit, bignum.Polynomial{Coeffs: make([]*bignum.Complex, degree+1)}.Depth())
 			}
 			limit += len64(segments - 1)
-			plan, err := planTunedSplit(degrees, limit)
+			plan, err := planTunedSplit(degrees, limit, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,16 +59,16 @@ func TestTunedSplitPlanCounts(t *testing.T) {
 				limit = max(limit, powerDepth(degree))
 			}
 			limit += len64(segments - 1)
-			plan, err := planTunedSplit(degrees, limit)
+			plan, err := planTunedSplit(degrees, limit, false)
 			if err != nil || plan.depth > limit || plan.weighted >= limit {
 				t.Fatalf("rho %d S %d: plan %+v, %v", rho, segments, plan, err)
 			}
 		}
 	}
-	if _, err := planTunedSplit([]int{261}, 8); err == nil {
+	if _, err := planTunedSplit([]int{261}, 8, false); err == nil {
 		t.Fatal("degree 261 accepted at depth 8")
 	}
-	if _, err := planTunedSplit([]int{0}, 9); err == nil {
+	if _, err := planTunedSplit([]int{0}, 9, false); err == nil {
 		t.Fatal("constant segment accepted")
 	}
 }
@@ -109,64 +109,66 @@ func TestTunedSplitEvaluation(t *testing.T) {
 	random := rand.New(rand.NewSource(20261107))
 
 	sawShared, sawProduct := false, false
-	for _, degrees := range [][]int{{3}, {41}, {21, 20}, {11, 10, 10, 10}, {6, 6, 6, 6, 6, 6, 6, 5}, {33, 33, 32}} {
-		polynomials := make([]commonpoly.Polynomial, len(degrees))
-		coeffs := make([][]uint64, len(degrees))
-		for index, degree := range degrees {
-			coeffs[index] = make([]uint64, degree+1)
-			for power := range coeffs[index] {
-				coeffs[index][power] = uint64(random.Intn(int(modulus)))
-			}
-			coeffs[index][degree] = 1 + uint64(random.Intn(int(modulus)-1))
-			polynomials[index] = commonpoly.NewPolynomial(bignum.NewPolynomial(bignum.Monomial, coeffs[index], nil))
-		}
-		segments, err := newTunedSegments(polynomials, modulus)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("degrees %v: baby %d giants %v shared %v products %d depth %d",
-			degrees, segments.plan.baby, segments.plan.giants, segments.plan.shared, segments.plan.products, segments.plan.depth)
-		for _, shared := range segments.plan.shared {
-			sawShared = sawShared || shared > 0
-		}
-		sawProduct = sawProduct || segments.plan.products > 1+segments.plan.baby-2+len(segments.plan.giants)+len(degrees)-1
-
-		values := make([]uint64, params.MaxSlots())
-		for slot := range values {
-			values[slot] = uint64(random.Intn(int(modulus)))
-		}
-		plaintext := bgv.NewPlaintext(params, params.MaxLevel())
-		if err := encoder.Encode(values, plaintext); err != nil {
-			t.Fatal(err)
-		}
-		ciphertext, err := encryptor.EncryptNew(plaintext)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var products atomic.Int64
-		result, err := evalRangeSegmentsTuned(ciphertext, segments, params, evaluator.ShallowCopy(), &products)
-		if err != nil {
-			t.Fatalf("degrees %v: %v", degrees, err)
-		}
-		if int(products.Load()) != segments.plan.products {
-			t.Fatalf("degrees %v: %d products, plan has %d", degrees, products.Load(), segments.plan.products)
-		}
-		got := make([]uint64, params.MaxSlots())
-		if err := encoder.Decode(decryptor.DecryptNew(result), got); err != nil {
-			t.Fatal(err)
-		}
-		for slot, value := range values {
-			y := value * value % modulus
-			want := uint64(1)
-			for _, segment := range coeffs {
-				sum := uint64(0)
-				for power := len(segment) - 1; power >= 0; power-- {
-					sum = (sum*y + segment[power]) % modulus
+	for _, minProducts := range []bool{false, true} {
+		for _, degrees := range [][]int{{3}, {41}, {21, 20}, {11, 10, 10, 10}, {6, 6, 6, 6, 6, 6, 6, 5}, {33, 33, 32}, {63}, {31, 31}} {
+			polynomials := make([]commonpoly.Polynomial, len(degrees))
+			coeffs := make([][]uint64, len(degrees))
+			for index, degree := range degrees {
+				coeffs[index] = make([]uint64, degree+1)
+				for power := range coeffs[index] {
+					coeffs[index][power] = uint64(random.Intn(int(modulus)))
 				}
-				want = want * sum % modulus
+				coeffs[index][degree] = 1 + uint64(random.Intn(int(modulus)-1))
+				polynomials[index] = commonpoly.NewPolynomial(bignum.NewPolynomial(bignum.Monomial, coeffs[index], nil))
 			}
-			if got[slot] != want {
-				t.Fatalf("degrees %v (plan %+v) slot %d: got %d, want %d", degrees, segments.plan, slot, got[slot], want)
+			segments, err := newTunedSegments(polynomials, modulus, minProducts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("degrees %v: baby %d giants %v shared %v products %d depth %d",
+				degrees, segments.plan.baby, segments.plan.giants, segments.plan.shared, segments.plan.products, segments.plan.depth)
+			for _, shared := range segments.plan.shared {
+				sawShared = sawShared || shared > 0
+			}
+			sawProduct = sawProduct || segments.plan.products > 1+segments.plan.baby-2+len(segments.plan.giants)+len(degrees)-1
+
+			values := make([]uint64, params.MaxSlots())
+			for slot := range values {
+				values[slot] = uint64(random.Intn(int(modulus)))
+			}
+			plaintext := bgv.NewPlaintext(params, params.MaxLevel())
+			if err := encoder.Encode(values, plaintext); err != nil {
+				t.Fatal(err)
+			}
+			ciphertext, err := encryptor.EncryptNew(plaintext)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var products atomic.Int64
+			result, err := evalRangeSegmentsTuned(ciphertext, segments, params, evaluator.ShallowCopy(), &products)
+			if err != nil {
+				t.Fatalf("degrees %v: %v", degrees, err)
+			}
+			if int(products.Load()) != segments.plan.products {
+				t.Fatalf("degrees %v: %d products, plan has %d", degrees, products.Load(), segments.plan.products)
+			}
+			got := make([]uint64, params.MaxSlots())
+			if err := encoder.Decode(decryptor.DecryptNew(result), got); err != nil {
+				t.Fatal(err)
+			}
+			for slot, value := range values {
+				y := value * value % modulus
+				want := uint64(1)
+				for _, segment := range coeffs {
+					sum := uint64(0)
+					for power := len(segment) - 1; power >= 0; power-- {
+						sum = (sum*y + segment[power]) % modulus
+					}
+					want = want * sum % modulus
+				}
+				if got[slot] != want {
+					t.Fatalf("degrees %v (plan %+v) slot %d: got %d, want %d", degrees, segments.plan, slot, got[slot], want)
+				}
 			}
 		}
 	}
@@ -260,6 +262,62 @@ func TestNormPairValue(t *testing.T) {
 			if got[slot] != want {
 				t.Fatalf("rescaled %v slot %d: got %d, want %d", rescaled, slot, got[slot], want)
 			}
+		}
+	}
+}
+
+// The tuned-min rule: the product count never decreases as the number of
+// roots grows within one depth limit, drops by at most one where the limit
+// grows, for 1, 2, 4, and 8 segments up to 420 roots, and never exceeds the
+// default rule. The default rule is not
+// monotone: 37 products at degree 63 (rho 62) against 18 at degree 64.
+func TestTunedSplitMinProductsMonotone(t *testing.T) {
+	for _, segments := range []int{1, 2, 4, 8} {
+		previous, previousLimit := 0, 0
+		for roots := 2 * segments; roots <= 420; roots++ {
+			degrees := balancedDegrees(roots, segments)
+			limit := 0
+			for _, degree := range degrees {
+				limit = max(limit, powerDepth(degree))
+			}
+			limit += len64(segments - 1)
+			fast, err := planTunedSplit(degrees, limit, true)
+			if err != nil || fast.depth > limit {
+				t.Fatalf("S %d roots %d: %+v %v", segments, roots, fast, err)
+			}
+			slow, err := planTunedSplit(degrees, limit, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Within one depth limit the count never drops. Where the limit
+			// grows by one (degree 2^d+1), the extra level may save one
+			// product (S=1: 26 at 128 roots, 25 at 129).
+			if fast.products < previous && (limit == previousLimit || fast.products < previous-1) {
+				t.Fatalf("S %d roots %d: products drop %d -> %d (limit %d -> %d)", segments, roots, previous, fast.products, previousLimit, limit)
+			}
+			if fast.products > slow.products {
+				t.Fatalf("S %d roots %d: tuned-min %d > tuned %d", segments, roots, fast.products, slow.products)
+			}
+			previous, previousLimit = fast.products, limit
+		}
+	}
+	cliff := func(rho, segments int, minProducts bool) int {
+		degrees := balancedDegrees(rho+1, segments)
+		limit := 0
+		for _, degree := range degrees {
+			limit = max(limit, powerDepth(degree))
+		}
+		plan, err := planTunedSplit(degrees, limit+len64(segments-1), minProducts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan.products
+	}
+	for _, c := range []struct{ rho, segments, tuned, min int }{
+		{62, 1, 37, 17}, {63, 1, 18, 18}, {125, 1, 39, 25}, {125, 2, 69, 24}, {238, 8, 69, 31}, {77, 1, 19, 19},
+	} {
+		if got, gotMin := cliff(c.rho, c.segments, false), cliff(c.rho, c.segments, true); got != c.tuned || gotMin != c.min {
+			t.Fatalf("rho %d S %d: tuned %d tuned-min %d, want %d %d", c.rho, c.segments, got, gotMin, c.tuned, c.min)
 		}
 	}
 }

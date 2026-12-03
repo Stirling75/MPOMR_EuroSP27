@@ -23,6 +23,13 @@ type RangeOptions struct {
 	// TunedSplit evaluates the segments with tunedSplitPlan instead of
 	// Lattigo's Paterson-Stockmeyer split.
 	TunedSplit bool
+	// MinProducts (with TunedSplit) selects the tuned plan with the fewest
+	// ciphertext products within the certified depth, using the
+	// weighted-depth preference only to break ties. Without it, plans whose
+	// coefficient-weighted terms stay below the full depth are preferred at
+	// any product cost, which costs up to 4x the products for degrees just
+	// below a power of two (for example 37 instead of 17 at degree 63).
+	MinProducts bool
 }
 
 // EvalRangePredicateWithOptions is EvalRangePredicate with options; the
@@ -167,9 +174,12 @@ func checkRangeOptions(
 		}
 	}
 	if !options.TunedSplit {
+		if options.MinProducts {
+			return nil, fmt.Errorf("MinProducts requires TunedSplit")
+		}
 		return nil, nil
 	}
-	return newTunedSegments(polynomials, plaintextModulus)
+	return newTunedSegments(polynomials, plaintextModulus, options.MinProducts)
 }
 
 // evalRangeComponent returns the range value of one component, which is zero

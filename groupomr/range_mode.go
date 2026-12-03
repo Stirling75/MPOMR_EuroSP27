@@ -40,8 +40,13 @@ func RangeCombineMode() string {
 
 // PSSplitMode reports how the range segments are evaluated: "lattigo" (the
 // default, Lattigo's Paterson-Stockmeyer split, used for every published
-// measurement) or "tuned" (one power basis per component with the split that
-// minimizes ciphertext products within the certified range depth).
+// measurement), "tuned" (one power basis per component with the split that
+// minimizes ciphertext products within the certified range depth among the
+// plans whose coefficient-weighted terms stay below the full depth), or
+// "tuned-min" (the same planner with the fewest products first and the
+// weighted-depth preference only as a tie-break; it avoids the product jumps
+// of "tuned" just below powers of two, at up to log2(t/2) more bits of
+// range-output noise there).
 func PSSplitMode() string {
 	if mode := os.Getenv(psSplitEnv); mode != "" {
 		return mode
@@ -62,8 +67,10 @@ func rangeOptions() (sophomr.RangeOptions, error) {
 	case "lattigo":
 	case "tuned":
 		options.TunedSplit = true
+	case "tuned-min":
+		options.TunedSplit, options.MinProducts = true, true
 	default:
-		return options, fmt.Errorf("%s must be lattigo or tuned, got %q", psSplitEnv, mode)
+		return options, fmt.Errorf("%s must be lattigo, tuned, or tuned-min, got %q", psSplitEnv, mode)
 	}
 	return options, nil
 }

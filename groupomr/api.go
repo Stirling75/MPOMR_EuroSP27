@@ -32,6 +32,10 @@ type traceReleaseBinding struct {
 	partyCount  int
 	thresholdMu sync.RWMutex
 	threshold   int // Zero until the optional threshold setup succeeds; then immutable.
+	// Zero until PrepareCollective succeeds; then log2 of the flood bound,
+	// immutable. A collective setup refuses receiver-key release.
+	collectiveFloodLog2       int
+	collectiveDigestBoundLog2 int
 }
 
 type PublicState struct {
@@ -632,6 +636,9 @@ func (s *TracePartyState) ReleaseShare(session *TraceReleaseSession) (*TraceRele
 	if s.release.threshold != 0 {
 		return nil, fmt.Errorf("k-of-k release is disabled after threshold preparation")
 	}
+	if s.release.collectiveFloodLog2 != 0 {
+		return nil, fmt.Errorf("receiver-key release is disabled after collective preparation")
+	}
 	var share *TraceReleaseShare
 	err := s.record.acceptOnce(s.state.PartyIndex, session.requestDigest, func() error {
 		var err error
@@ -657,6 +664,12 @@ func (c *Compressor) NewReleaseSession(request TraceReleaseRequest) (*TraceRelea
 			c.release.partyCount,
 			len(request.PartyIDs),
 		)
+	}
+	c.release.thresholdMu.RLock()
+	collective := c.release.collectiveFloodLog2 != 0
+	c.release.thresholdMu.RUnlock()
+	if collective {
+		return nil, fmt.Errorf("receiver-key release is disabled after collective preparation")
 	}
 	if request.Threshold != 0 {
 		c.release.thresholdMu.RLock()

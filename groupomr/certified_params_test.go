@@ -18,7 +18,7 @@ func TestCert40Catalog(t *testing.T) {
 	if ParameterCatalog() != "cert40s" {
 		t.Fatal("wrong default catalog")
 	}
-	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m", "published"} {
+	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m", "cert40p", "gauss40p", "gauss40c", "published"} {
 		t.Setenv(parameterCatalogEnv, catalog)
 		if curEvalProv().ParameterCatalog != catalog || setupProvenance("artifact", 0, false).ParameterCatalog != catalog {
 			t.Fatal("wrong provenance catalog")
@@ -389,7 +389,7 @@ func TestCert40Dump(t *testing.T) {
 }
 
 func TestHarnessExtensionSmokeDesigns(t *testing.T) {
-	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m"} {
+	for _, catalog := range []string{"cert40", "cert40q", "cert40s", "cert40d", "cert40m", "cert40p", "gauss40p", "gauss40c"} {
 		t.Run(catalog, func(t *testing.T) {
 			t.Setenv(parameterCatalogEnv, catalog)
 			checkSmokeDesigns(t)
@@ -480,5 +480,81 @@ func TestPreReleaseMarginGate(t *testing.T) {
 	}
 	if _, err := json.Marshal(margin); err != nil {
 		t.Fatal(fmt.Errorf("unbounded JSON: %w", err))
+	}
+}
+
+// cert40p keeps the cert40m chains. Report the Q limbs left beyond the
+// range-stage depth for both arms, and require the paper's slack rule for
+// MSMPPS (minRangeSlackLimbs, plus the cert40m norm-tree reserve of one).
+func TestCert40PCatalog(t *testing.T) {
+	checkPrivacyGradeCatalog(t, "cert40p", cert40PSignaling, append(Cert40PParameterSets(), Cert40PScalingParameterSets()...))
+}
+
+func TestGauss40PCatalog(t *testing.T) {
+	checkPrivacyGradeCatalog(t, "gauss40p", gauss40PSignaling, append(Gauss40PParameterSets(), Gauss40PScalingParameterSets()...))
+}
+
+func TestGauss40CCatalog(t *testing.T) {
+	presets := append(Gauss40CParameterSets(), Gauss40CScalingParameterSets()...)
+	checkPrivacyGradeCatalog(t, "gauss40c", gauss40CSignaling, presets)
+	for _, p := range presets {
+		if p.Mode == ModeMSMPPS && (p.SignalPlainMod != gauss40CQPrime || p.H != gauss40CH || p.ErrorProfile != sophomr.ErrorProfileThreeQuarter) {
+			t.Fatalf("%s: not the common sender profile", p.Name)
+		}
+		if p.Mode == ModeMSMPPS && len(p.BFV.LogQ)-detectionRangeDepth(p) != gauss40CMSMPPSSlack {
+			t.Fatalf("%s: MSMPPS slack %d, want %d", p.Name, len(p.BFV.LogQ)-detectionRangeDepth(p), gauss40CMSMPPSSlack)
+		}
+	}
+	ells := map[string]map[int]bool{}
+	for _, p := range presets {
+		if ells[p.Mode] == nil {
+			ells[p.Mode] = map[int]bool{}
+		}
+		ells[p.Mode][p.Ell] = true
+	}
+	for mode, set := range ells {
+		if len(set) != 1 {
+			t.Fatalf("%s: more than one signal length %v", mode, set)
+		}
+	}
+}
+
+func checkPrivacyGradeCatalog(t *testing.T, catalog string, signaling map[string]map[int][2]int, presets []MPOMRParamSet) {
+	t.Helper()
+	m := map[string]MPOMRParamSet{}
+	for _, p := range Cert40MParameterSets() {
+		m[fmt.Sprintf("%s-%d", p.Mode, p.PartyNum)] = p
+	}
+	for _, p := range presets {
+		if err := p.Validate(); err != nil {
+			t.Fatalf("%s: %v", p.Name, err)
+		}
+		if !strings.Contains(p.Name, "-"+catalog+"-") || p.CompressionLevelQ != 3 {
+			t.Fatalf("%s: wrong name or compression level %d", p.Name, p.CompressionLevelQ)
+		}
+		row := signaling[p.Mode][p.PartyNum]
+		if p.DetectionZeroRange != row[0] || p.Ell != row[1] || !strings.Contains(p.Name, fmt.Sprintf("rho%d-ell%d", row[0], row[1])) {
+			t.Fatalf("%s: wrong (rho, ell)", p.Name)
+		}
+		depth := detectionRangeDepth(p)
+		slack := len(p.BFV.LogQ) - depth
+		base := m[fmt.Sprintf("%s-%d", p.Mode, p.PartyNum)]
+		signalBytes := func(q MPOMRParamSet) int {
+			sp := q.srcSigParams()
+			codec, err := NewReducedCodec(sp.N, sp.Ell, sp.Q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return codec.EncodedSize()
+		}
+		t.Logf("%-62s Q limbs %2d depth %2d slack %2d (cert40m: depth %2d slack %2d) signal %d B (cert40m %d B)",
+			p.Name, len(p.BFV.LogQ), depth, slack, detectionRangeDepth(base), len(base.BFV.LogQ)-detectionRangeDepth(base),
+			signalBytes(p), signalBytes(base))
+		if p.Mode == ModeMSMPPS && slack > minRangeSlackLimbs+1 {
+			t.Logf("%s: MSMPPS slack %d exceeds %d; the chain could shrink by %d limb(s) (not shrunk)", p.Name, slack, minRangeSlackLimbs+1, slack-minRangeSlackLimbs-1)
+		}
+		if p.Mode == ModeMSMPPS && slack < minRangeSlackLimbs+1 {
+			t.Errorf("%s: MSMPPS slack %d below %d; the chain must grow", p.Name, slack, minRangeSlackLimbs+1)
+		}
 	}
 }

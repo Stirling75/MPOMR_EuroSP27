@@ -260,6 +260,9 @@ func ParameterSetByName(name string) (MPOMRParamSet, error) {
 		Cert40SParameterSets(), Cert40SScalingParameterSets(),
 		Cert40DParameterSets(), Cert40DScalingParameterSets(),
 		Cert40MParameterSets(), Cert40MScalingParameterSets(),
+		Cert40PParameterSets(), Cert40PScalingParameterSets(),
+		Gauss40PParameterSets(), Gauss40PScalingParameterSets(),
+		Gauss40CParameterSets(), Gauss40CScalingParameterSets(),
 	} {
 		for _, preset := range presets {
 			if preset.Name == name {

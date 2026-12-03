@@ -11,6 +11,12 @@ func TestMainRotationKeysCoverCompression(t *testing.T) {
 		"cert40-scaling": Cert40ScalingParameterSets(),
 		"cert40m":        Cert40MParameterSets(),
 		"cert40m-scale":  Cert40MScalingParameterSets(),
+		"cert40p":        Cert40PParameterSets(),
+		"cert40p-scale":  Cert40PScalingParameterSets(),
+		"gauss40p":       Gauss40PParameterSets(),
+		"gauss40p-scale": Gauss40PScalingParameterSets(),
+		"gauss40c":       Gauss40CParameterSets(),
+		"gauss40c-scale": Gauss40CScalingParameterSets(),
 	}
 	for catalog, sets := range catalogs {
 		for _, p := range sets {

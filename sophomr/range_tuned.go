@@ -43,7 +43,12 @@ type tunedSplitPlan struct {
 // the smaller baby size. Every shared-power threshold is considered. If no
 // plan keeps the weighted depth below the limit (only tiny degrees, none of
 // the catalog radii), the smallest weighted depth wins.
-func planTunedSplit(degrees []int, depthLimit int) (tunedSplitPlan, error) {
+//
+// With minProducts, the product count comes first and the weighted-depth
+// preference only breaks ties (then depth, then baby size). The product count
+// of that rule never decreases as a segment degree grows within a depth
+// limit, while the default rule jumps near powers of two.
+func planTunedSplit(degrees []int, depthLimit int, minProducts bool) (tunedSplitPlan, error) {
 	if len(degrees) == 0 {
 		return tunedSplitPlan{}, fmt.Errorf("range polynomial has no segments")
 	}
@@ -59,6 +64,9 @@ func planTunedSplit(degrees []int, depthLimit int) (tunedSplitPlan, error) {
 	better := func(plan tunedSplitPlan) bool {
 		// Below the full depth, weighted depth is free; at or above it, less is better.
 		bestWeighted, planWeighted := max(best.weighted, depthLimit-1), max(plan.weighted, depthLimit-1)
+		if minProducts && plan.products != best.products {
+			return plan.products < best.products
+		}
 		if planWeighted != bestWeighted {
 			return planWeighted < bestWeighted
 		}
@@ -255,7 +263,7 @@ type tunedSegments struct {
 	coeffs [][]uint64
 }
 
-func newTunedSegments(polynomials []commonpoly.Polynomial, plaintextModulus uint64) (*tunedSegments, error) {
+func newTunedSegments(polynomials []commonpoly.Polynomial, plaintextModulus uint64, minProducts bool) (*tunedSegments, error) {
 	degrees := make([]int, len(polynomials))
 	coeffs := make([][]uint64, len(polynomials))
 	modulus := new(big.Int).SetUint64(plaintextModulus)
@@ -273,11 +281,36 @@ func newTunedSegments(polynomials []commonpoly.Polynomial, plaintextModulus uint
 			coeffs[index][power] = value.Mod(value, modulus).Uint64()
 		}
 	}
-	plan, err := planTunedSplit(degrees, rangeSegmentsDepthLimit(polynomials))
+	plan, err := planTunedSplit(degrees, rangeSegmentsDepthLimit(polynomials), minProducts)
 	if err != nil {
 		return nil, err
 	}
 	return &tunedSegments{plan: plan, coeffs: coeffs}, nil
+}
+
+// TunedSplitSummary describes the tuned plan for these range segments: the
+// baby size, giant exponents, shared-power thresholds, ciphertext products per
+// component (with X^2 and the segment product; each is one MulRelin, so also
+// the relinearization count), depth, weighted depth, and the depth limit.
+type TunedSplitSummary struct {
+	Baby       int         `json:"baby"`
+	Giants     []int       `json:"giants"`
+	Shared     map[int]int `json:"shared"`
+	Products   int         `json:"products"`
+	Depth      int         `json:"depth"`
+	Weighted   int         `json:"weighted_depth"`
+	DepthLimit int         `json:"depth_limit"`
+}
+
+func DescribeTunedSplit(polynomials []commonpoly.Polynomial, plaintextModulus uint64, minProducts bool) (TunedSplitSummary, error) {
+	segments, err := newTunedSegments(polynomials, plaintextModulus, minProducts)
+	if err != nil {
+		return TunedSplitSummary{}, err
+	}
+	plan := segments.plan
+	return TunedSplitSummary{Baby: plan.baby, Giants: append([]int(nil), plan.giants...), Shared: plan.shared,
+		Products: plan.products, Depth: plan.depth, Weighted: plan.weighted,
+		DepthLimit: rangeSegmentsDepthLimit(polynomials)}, nil
 }
 
 type tunedSegmentEvaluator struct {

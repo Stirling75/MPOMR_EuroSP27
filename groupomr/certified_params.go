@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/bits"
 	"os"
+	"regexp"
 	"strings"
 
 	"mpomr/sophomr"
@@ -13,7 +14,7 @@ const parameterCatalogEnv = "MPOMR_PARAMETER_CATALOG"
 
 // ParameterCatalog reports the requested measurement catalog (cert40s by default).
 // Selectors reject any value other than published, cert40, cert40q, cert40s,
-// cert40d, or cert40m.
+// cert40d, cert40m, cert40p, gauss40p, or gauss40c.
 func ParameterCatalog() string {
 	if catalog := os.Getenv(parameterCatalogEnv); catalog != "" {
 		return catalog
@@ -231,6 +232,163 @@ func resizeCert40Chains(presets []MPOMRParamSet, catalog string, qLimbs func(int
 	return presets
 }
 
+// cert40PSignaling holds the privacy-grade (rho, ell) selections of
+// analysis/certified/rigorous_select_priv.py (rigorous_priv_results.json):
+// board-level signaling failure at most 2^-40 for boards of at most
+// M_max = 2^20 messages and R_reg = 2^10 other registry recipients. The
+// signaling profiles are those of cert40 (h=90, profile 0.5; MSMPPS at k=32
+// h=100, profile 0.75 at q'=4206593). The selection depends on (mode, k) only,
+// not on the board size or recovery capacity, so the scaling workloads use the
+// same (rho, ell) at their k.
+var cert40PSignaling = map[string]map[int][2]int{
+	ModeMSMPPS: {1: {56, 6}, 2: {77, 6}, 4: {108, 7}, 8: {152, 7}, 16: {214, 7}, 32: {297, 7}},
+	ModeMPPS:   {2: {104, 6}, 4: {147, 7}, 8: {207, 7}, 16: {292, 7}, 32: {413, 8}},
+}
+
+// cert40PCompressionLevelQ keeps four primes in the compression modulus, the
+// level of the collective-release design (flood 2^204, capacity about 2^219.42).
+const cert40PCompressionLevelQ = 3
+
+var cert40MNamePattern = regexp.MustCompile(`cert40m-rho\d+(-ell\d+)?`)
+
+// Cert40PParameterSets is the privacy-grade catalog for the collective design:
+// cert40m BFV chains (unchanged), the cert40PSignaling (rho, ell), and
+// CompressionLevelQ = 3. MPOMR_COMPRESSION_LEVELQ can still override the level.
+func Cert40PParameterSets() []MPOMRParamSet {
+	return privacyGradeParameterSets(Cert40MParameterSets(), "cert40p", cert40PSignaling)
+}
+
+// Cert40PScalingParameterSets applies the same changes to the cert40m scaling
+// workloads.
+func Cert40PScalingParameterSets() []MPOMRParamSet {
+	return privacyGradeParameterSets(Cert40MScalingParameterSets(), "cert40p", cert40PSignaling)
+}
+
+// gauss40PSignaling holds the (rho, ell) of analysis/certified/
+// gaussian_select_priv.py (gaussian_priv_results.json): the same board-level
+// target (2^-40, M_max = 2^20, R_reg = 2^10) and signaling profiles as
+// cert40p, with the noise predicted from its variance under a Gaussian
+// assumption instead of a certified tail bound.
+var gauss40PSignaling = map[string]map[int][2]int{
+	ModeMSMPPS: {1: {44, 6}, 2: {62, 6}, 4: {88, 6}, 8: {125, 7}, 16: {176, 7}, 32: {238, 7}},
+	ModeMPPS:   {2: {99, 6}, 4: {140, 7}, 8: {198, 7}, 16: {280, 7}, 32: {396, 8}},
+}
+
+// Gauss40PParameterSets is cert40p with the Gaussian-variance selections:
+// cert40m BFV chains (unchanged), gauss40PSignaling, CompressionLevelQ = 3.
+func Gauss40PParameterSets() []MPOMRParamSet {
+	return privacyGradeParameterSets(Cert40MParameterSets(), "gauss40p", gauss40PSignaling)
+}
+
+// Gauss40PScalingParameterSets applies the same changes to the cert40m
+// scaling workloads.
+func Gauss40PScalingParameterSets() []MPOMRParamSet {
+	return privacyGradeParameterSets(Cert40MScalingParameterSets(), "gauss40p", gauss40PSignaling)
+}
+
+// gauss40CSignaling is the common-sender-profile catalog: every group size
+// signals with the k=32 MSMPPS profile (q'=4206593, h=100, error profile
+// 0.75), or with one signal length for direct MPPS, so a signal does not show
+// the size of the recipient group when groups of different sizes share a
+// board. The detector still picks rho per group. Values from
+// analysis/certified/gaussian_select_priv.py --common (same Gaussian rule and
+// budgets as gauss40p). At k=32 it equals gauss40p.
+var gauss40CSignaling = map[string]map[int][2]int{
+	ModeMSMPPS: {1: {42, 7}, 2: {60, 7}, 4: {84, 7}, 8: {119, 7}, 16: {168, 7}, 32: {238, 7}},
+	ModeMPPS:   {2: {99, 8}, 4: {140, 8}, 8: {198, 8}, 16: {280, 8}, 32: {396, 8}},
+}
+
+// gauss40CMSMPPSProfile is the shared MSMPPS sender profile of gauss40c.
+const (
+	gauss40CQPrime = 4206593
+	gauss40CH      = 100
+	gauss40CSigma  = 0.75
+)
+
+// Gauss40CParameterSets is gauss40p with one sender profile for all group
+// sizes (gauss40CSignaling): cert40m BFV chains, compression level 3.
+func Gauss40CParameterSets() []MPOMRParamSet {
+	return commonProfile(privacyGradeParameterSets(Cert40MParameterSets(), "gauss40c", gauss40CSignaling))
+}
+
+// Gauss40CScalingParameterSets applies the same changes to the cert40m
+// scaling workloads.
+func Gauss40CScalingParameterSets() []MPOMRParamSet {
+	return commonProfile(privacyGradeParameterSets(Cert40MScalingParameterSets(), "gauss40c", gauss40CSignaling))
+}
+
+// gauss40CMSMPPSSlack is the number of Q limbs gauss40c keeps beyond the
+// MSMPPS range-stage depth: minRangeSlackLimbs + 2. cert40m keeps one more
+// than cert40s (slack 16) for compression level 2; gauss40c compresses at
+// level 3, one prime higher. The gauss40c digest-error sweep (12-03) gave
+// log2 RMS up to 74.95, 83.04, 77.76 at k=2, 8, 32 (slack 17) but 125.62
+// and 123.35 at k=4, 16 (slack 16).
+const gauss40CMSMPPSSlack = minRangeSlackLimbs + 2
+
+func commonProfile(presets []MPOMRParamSet) []MPOMRParamSet {
+	for i := range presets {
+		p := &presets[i]
+		if p.Mode != ModeMSMPPS {
+			continue
+		}
+		p.SignalPlainMod, p.H = gauss40CQPrime, gauss40CH
+		p.ErrorProfile, p.Sigma = sophomr.ErrorProfileThreeQuarter, gauss40CSigma
+		// Move 60-bit limbs from P to Q until the slack reaches
+		// gauss40CMSMPPSSlack (log QP unchanged).
+		limbsQ, limbsP := len(p.BFV.LogQ), len(p.BFV.LogP)
+		grown := false
+		for limbsQ-detectionRangeDepth(*p) < gauss40CMSMPPSSlack {
+			if limbsP <= 1 {
+				panic(fmt.Sprintf("%s: no P limb left for slack %d", p.Name, gauss40CMSMPPSSlack))
+			}
+			limbsQ, limbsP = limbsQ+1, limbsP-1
+			p.BFV.LogQ, p.BFV.LogP = buildRepeatedModuli(60*limbsQ, 60), buildRepeatedModuli(60*limbsP, 60)
+			grown = true
+		}
+		if grown {
+			prefix, _, _ := strings.Cut(p.Name, "-main-")
+			p.Name = fmt.Sprintf("%s-main-q%d-p%d", prefix, 60*limbsQ, 60*limbsP)
+		}
+	}
+	// Both arms of a group size share one BFV chain (checkThreeArmParams), so
+	// direct MPPS takes the grown MSMPPS chain of the same workload.
+	type workload struct{ k, m, t int }
+	chains := map[workload]MPOMRParamSet{}
+	for _, p := range presets {
+		if p.Mode == ModeMSMPPS {
+			chains[workload{p.PartyNum, p.NumTransactions, p.NumPertinent}] = p
+		}
+	}
+	for i := range presets {
+		p := &presets[i]
+		ms, ok := chains[workload{p.PartyNum, p.NumTransactions, p.NumPertinent}]
+		if p.Mode != ModeMPPS || !ok || len(p.BFV.LogQ) == len(ms.BFV.LogQ) {
+			continue
+		}
+		p.BFV.LogQ, p.BFV.LogP = append([]int(nil), ms.BFV.LogQ...), append([]int(nil), ms.BFV.LogP...)
+		prefix, _, _ := strings.Cut(p.Name, "-main-")
+		p.Name = fmt.Sprintf("%s-main-q%d-p%d", prefix, 60*len(p.BFV.LogQ), 60*len(p.BFV.LogP))
+	}
+	return presets
+}
+
+func privacyGradeParameterSets(presets []MPOMRParamSet, catalog string, signaling map[string]map[int][2]int) []MPOMRParamSet {
+	for i := range presets {
+		p := &presets[i]
+		row, ok := signaling[p.Mode][p.PartyNum]
+		if !ok {
+			panic(fmt.Sprintf("%s: no %s signaling selection", p.Name, catalog))
+		}
+		p.DetectionZeroRange, p.Ell = row[0], row[1]
+		p.CompressionLevelQ = cert40PCompressionLevelQ
+		if !cert40MNamePattern.MatchString(p.Name) {
+			panic(fmt.Sprintf("%s: unexpected cert40m name", p.Name))
+		}
+		p.Name = cert40MNamePattern.ReplaceAllString(p.Name, fmt.Sprintf("%s-rho%d-ell%d", catalog, row[0], row[1]))
+	}
+	return presets
+}
+
 func measurementParameterSets(scaling bool) ([]MPOMRParamSet, error) {
 	switch ParameterCatalog() {
 	case "cert40":
@@ -258,12 +416,27 @@ func measurementParameterSets(scaling bool) ([]MPOMRParamSet, error) {
 			return Cert40MScalingParameterSets(), nil
 		}
 		return Cert40MParameterSets(), nil
+	case "cert40p":
+		if scaling {
+			return Cert40PScalingParameterSets(), nil
+		}
+		return Cert40PParameterSets(), nil
+	case "gauss40p":
+		if scaling {
+			return Gauss40PScalingParameterSets(), nil
+		}
+		return Gauss40PParameterSets(), nil
+	case "gauss40c":
+		if scaling {
+			return Gauss40CScalingParameterSets(), nil
+		}
+		return Gauss40CParameterSets(), nil
 	case "published":
 		if scaling {
 			return ScalingParameterSets(), nil
 		}
 		return append([]MPOMRParamSet{singleHolderParams()}, append(evaluatedParams(), directCandidates()...)...), nil
 	default:
-		return nil, fmt.Errorf("%s must be published, cert40, cert40q, cert40s, cert40d, or cert40m, got %q", parameterCatalogEnv, ParameterCatalog())
+		return nil, fmt.Errorf("%s must be published, cert40, cert40q, cert40s, cert40d, cert40m, cert40p, gauss40p, or gauss40c, got %q", parameterCatalogEnv, ParameterCatalog())
 	}
 }

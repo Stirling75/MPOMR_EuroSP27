@@ -174,6 +174,11 @@ func (s *ThresholdTracePartyState) ReleaseShare(session *TraceReleaseSession) (*
 	if err := session.validateParty(s.partyIndex); err != nil {
 		return nil, err
 	}
+	s.release.thresholdMu.RLock()
+	defer s.release.thresholdMu.RUnlock()
+	if s.release.collectiveFloodLog2 != 0 {
+		return nil, fmt.Errorf("receiver-key release is disabled after collective preparation")
+	}
 	var share *TraceReleaseShare
 	binding := &activeSetBinding{
 		digestID: session.digestID, contextID: session.request.PublicContextDigest,

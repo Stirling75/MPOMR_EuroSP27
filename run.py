@@ -40,8 +40,8 @@ RELEASE_LISTS = ("share_generation_ns", "release_share_frame_bytes")
 
 def parameter_catalog():
     catalog = os.environ.get("MPOMR_PARAMETER_CATALOG") or "cert40s"
-    if catalog not in ("published", "cert40", "cert40q", "cert40s", "cert40d", "cert40m"):
-        raise ValueError("MPOMR_PARAMETER_CATALOG must be published, cert40, cert40q, cert40s, cert40d, or cert40m")
+    if catalog not in ("published", "cert40", "cert40q", "cert40s", "cert40d", "cert40m", "cert40p", "gauss40p", "gauss40c"):
+        raise ValueError("MPOMR_PARAMETER_CATALOG must be published, cert40, cert40q, cert40s, cert40d, cert40m, cert40p, gauss40p, or gauss40c")
     return catalog
 
 
@@ -61,8 +61,8 @@ def range_combine():
 
 def ps_split():
     mode = os.environ.get("MPOMR_PS_SPLIT") or "lattigo"
-    if mode not in ("lattigo", "tuned"):
-        raise ValueError("MPOMR_PS_SPLIT must be lattigo or tuned")
+    if mode not in ("lattigo", "tuned", "tuned-min"):
+        raise ValueError("MPOMR_PS_SPLIT must be lattigo, tuned, or tuned-min")
     return mode
 
 
@@ -107,9 +107,11 @@ def median_num(values):
 
 def central_runs(runs):
     ordered = sorted(runs, key=lambda item: item["pipeline_wall_ns"])
-    if len(ordered) < 2 or len(ordered) % 2:
-        raise ValueError("retrieval records require an even number of retained runs")
+    if not ordered:
+        raise ValueError("retrieval records require retained runs")
     index = len(ordered) // 2
+    if len(ordered) % 2:  # one-round runs (MPOMR_RETRIEVAL_ROUNDS, PI 12-03): the middle run
+        return ordered[index : index + 1]
     return ordered[index - 1 : index + 1]
 
 
@@ -179,14 +181,45 @@ def check_trial(run, target):
         raise ValueError("retrieval correctness check failed")
 
 
+# MPOMR_RELEASE=collective trials have no receiver: these fields are 0 there.
+COLLECTIVE_ZERO_FIELDS = ("endpoint_keygen_ns", "endpoint_download_bytes")
+
+
+def check_collective_release(trial, group):
+    collective = trial["collective_release"]
+    checks = (
+        isinstance(collective.get("flood_log2"), int) and collective["flood_log2"] >= 1,
+        isinstance(collective.get("active_party_indices"), list)
+        and len(collective["active_party_indices"]) == group,
+        collective.get("output_recipients") == group - 1,
+        isinstance(collective.get("output_digest_bytes_per_recipient"), int)
+        and collective["output_digest_bytes_per_recipient"] > 0
+        and collective.get("output_bytes_total") == (group - 1) * collective["output_digest_bytes_per_recipient"],
+        # k=1: the aggregator receives no share (Go accounting, 05974af).
+        isinstance(collective.get("aggregator_inbound_bytes"), int)
+        and (collective["aggregator_inbound_bytes"] > 0 if group > 1 else collective["aggregator_inbound_bytes"] == 0),
+        isinstance(collective.get("decryption_margin_bits"), (int, float)) and collective["decryption_margin_bits"] > 0,
+        collective.get("decoded_digest_matches") is True,
+    )
+    if not all(checks):
+        raise ValueError("invalid collective release accounting")
+
+
 def check_release_accounting(trial, group):
     if trial.get("release_shares") != group:
         raise ValueError("release share count differs from group size")
+    collective = trial.get("collective_release") is not None
+    if collective:
+        check_collective_release(trial, group)
     for field in RELEASE_SCALARS + RELEASE_LISTS:
         value = trial.get(field)
         values = value if field in RELEASE_LISTS else [value]
         if not isinstance(values, list) or (field in RELEASE_LISTS and len(values) != group):
             raise ValueError(f"invalid release accounting: {field}")
+        if collective and field in COLLECTIVE_ZERO_FIELDS:
+            if values != [0]:
+                raise ValueError(f"invalid collective release accounting: {field}")
+            continue
         if any(type(v) is not int or v <= 0 for v in values):
             raise ValueError(f"invalid release accounting: {field}")
     shares = trial["share_generation_ns"]
@@ -201,6 +234,8 @@ def check_release_accounting(trial, group):
 def v6_contrasts(rec, expected_cells):
     """Verify pairing and report medians of reference/candidate ratios."""
     rounds = 8 if len(expected_cells) == 4 else 6
+    if os.environ.get("MPOMR_RETRIEVAL_ROUNDS"):
+        rounds = int(os.environ["MPOMR_RETRIEVAL_ROUNDS"])  # PI 12-03 quick runs
     schedule = [[expected_cells[(round_ + pos) % len(expected_cells)]
                  for pos in range(len(expected_cells))] for round_ in range(rounds)]
     if (rec.get("schedule") != schedule or rec.get("retained_rounds") != rounds
@@ -292,6 +327,19 @@ def retrieval_row(root, group):
             cells[cell]["residual"] = {
                 "min_margin_bits": min(finite_margins) if finite_margins else None,
                 "median_log2_max_abs_minus_log2_rms": median_num(gaps) if len(gaps) == len(runs) else None,
+            }
+        collective = [trial["collective_release"] for trial in runs if trial.get("collective_release")]
+        if collective:
+            if len(collective) != len(runs):
+                raise ValueError(f"{cell}: mixed release modes")
+            cells[cell]["collective_release"] = {
+                "flood_log2": collective[0]["flood_log2"],
+                "median_release_ns": median_num([trial["release_ns"] for trial in runs]),
+                "median_aggregator_inbound_bytes": median_num([c["aggregator_inbound_bytes"] for c in collective]),
+                "output_digest_bytes_per_recipient": collective[0].get("output_digest_bytes_per_recipient"),
+                "max_log2_decryption_error": max(c["log2_max_decryption_error"] for c in collective),
+                "min_decryption_margin_bits": min(c["decryption_margin_bits"] for c in collective),
+                "log2_decoding_capacity": collective[0]["log2_decoding_capacity"],
             }
         if v6:
             # Release accounting uses all retained trials, independently of the
@@ -479,6 +527,14 @@ def print_retrieval(row):
     print(format_retrieval_row(row))
     for line in format_residual_lines(row):
         print(line)
+    for name, cell in row["cells"].items():
+        c = cell.get("collective_release")
+        if c:
+            print(f"  {name}: collective release (flood 2^{c['flood_log2']}): median release "
+                  f"{c['median_release_ns']/1e6:.1f} ms, aggregator inbound {c['median_aggregator_inbound_bytes']} B, "
+                  f"digest out {c['output_digest_bytes_per_recipient']} B/recipient, "
+                  f"max log2 error {c['max_log2_decryption_error']:.2f} of capacity {c['log2_decoding_capacity']:.2f}, "
+                  f"min margin {c['min_decryption_margin_bits']:.2f} bits")
 
 
 def print_affine(row):
